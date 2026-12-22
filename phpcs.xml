@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<ruleset name="stock-sync">
+    <file>src</file>
+    <file>bin</file>
+    <file>tests</file>
+    <arg name="colors"/>
+    <arg value="sp"/>
+    <rule ref="PSR12"/>
+</ruleset>

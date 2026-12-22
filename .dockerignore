@@ -1,3 +1,7 @@
 .git
+.github
 .env
 sync.log
+vendor
+tests
+.phpunit.cache

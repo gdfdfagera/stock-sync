@@ -1,21 +1,25 @@
 <?php
+
 declare(strict_types=1);
 
 namespace StockSync\Tests\Support;
 
 use StockSync\Channel\Channel;
-use StockSync\Channel\ChannelError;
 
 final class FakeChannel implements Channel
 {
+    /** @var list<array{string, int}> */
     public array $pushed = [];
 
-    /** @var callable|null */
-    private $onPush;
+    /** @var (\Closure(): void)|null */
+    private ?\Closure $onPush;
 
-    /** @param array<ChannelError|null> $results one per call, null = success */
-    public function __construct(private string $name, private array $results = [], ?callable $onPush = null)
-    {
+    /** @param list<\Throwable|null> $results one per call, null = success */
+    public function __construct(
+        private readonly string $name,
+        private array $results = [],
+        ?\Closure $onPush = null,
+    ) {
         $this->onPush = $onPush;
     }
 

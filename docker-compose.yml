@@ -22,7 +22,6 @@ services:
     environment:
       DB_HOST: db
       DB_PORT: 3306
-      LOG_FILE: php://stdout
     depends_on:
       db:
         condition: service_healthy

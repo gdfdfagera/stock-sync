@@ -1,57 +1,59 @@
 <?php
+
 declare(strict_types=1);
 
-// Run from cron, e.g. every minute:
+// One pass over the queue. Run from cron every minute:
 // * * * * * php /path/to/stock-sync/bin/sync.php
 
 use StockSync\Channel\Ebay;
 use StockSync\Channel\Shopify;
+use StockSync\Config\Config;
+use StockSync\Config\Env;
 use StockSync\Http\CurlHttpClient;
-use StockSync\SyncQueue;
-use StockSync\SyncWorker;
+use StockSync\Log\FileLogger;
+use StockSync\Queue\SyncQueue;
+use StockSync\Sync\SyncWorker;
 
-require __DIR__ . '/../src/bootstrap.php';
-$config = require __DIR__ . '/../config.php';
+require __DIR__ . '/../vendor/autoload.php';
+
+Env::load(__DIR__ . '/../.env');
+
+try {
+    $config = Config::fromEnv();
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Config error: ' . $e->getMessage() . PHP_EOL);
+    exit(2);
+}
+
+$logger = new FileLogger($config->logFile);
 
 // don't let two cron runs push the same rows at the same time
-$lock = fopen($config['lock_file'], 'c');
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
+$lock = fopen($config->lockFile, 'c');
+if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(0);
 }
 
-$db = new PDO($config['db']['dsn'], $config['db']['user'], $config['db']['pass'], [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-]);
+try {
+    $db = new PDO($config->dbDsn, $config->dbUser, $config->dbPass, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
 
-$log = function (string $line) use ($config): void {
-    file_put_contents($config['log_file'], date('Y-m-d H:i:s') . ' ' . $line . PHP_EOL, FILE_APPEND);
-};
+    $http = new CurlHttpClient();
+    $channels = [];
+    if ($config->shopify !== null) {
+        $channels[] = new Shopify($http, $config->shopify);
+    }
+    if ($config->ebay !== null) {
+        $channels[] = new Ebay($http, $config->ebay);
+    }
 
-$http = new CurlHttpClient();
-$channels = [];
+    $stats = (new SyncWorker(new SyncQueue($db), $channels, $logger))->run(time());
 
-$shopify = $config['shopify'];
-if ($shopify['api_url'] !== '' && $shopify['token'] !== '') {
-    $channels[] = new Shopify($http, $shopify['api_url'], $shopify['token'], $shopify['location_id']);
-} elseif ($shopify['api_url'] !== '' || $shopify['token'] !== '') {
-    $log('shopify is off: set both SHOPIFY_API_URL and SHOPIFY_TOKEN');
-}
-
-$ebay = $config['ebay'];
-if ($ebay['api_url'] !== '' && $ebay['access_token'] !== '') {
-    $channels[] = new Ebay($http, $ebay['api_url'], $ebay['access_token']);
-} elseif ($ebay['api_url'] !== '' || $ebay['access_token'] !== '') {
-    $log('ebay is off: set both EBAY_API_URL and EBAY_ACCESS_TOKEN');
-}
-
-if ($channels === []) {
-    $log('no channels configured, check .env');
+    if ($stats->total() > 0) {
+        $logger->info('Run finished: {stats}', ['stats' => $stats]);
+    }
+} catch (Throwable $e) {
+    $logger->critical('Run aborted: {error}', ['error' => get_class($e) . ': ' . $e->getMessage()]);
     exit(1);
-}
-
-$worker = new SyncWorker(new SyncQueue($db), $channels, $log);
-$stats = $worker->run(time());
-
-if (array_sum($stats) > 0) {
-    $log(sprintf('run: %d ok, %d retry, %d failed, %d changed during push', $stats['done'], $stats['retry'], $stats['failed'], $stats['requeued']));
 }

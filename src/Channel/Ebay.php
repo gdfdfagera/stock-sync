@@ -1,63 +1,88 @@
 <?php
+
 declare(strict_types=1);
 
 namespace StockSync\Channel;
 
+use StockSync\Config\EbayConfig;
 use StockSync\Http\HttpClient;
+use StockSync\Http\TransportException;
 
 /**
  * eBay Inventory API, bulkUpdatePriceQuantity with a single item.
  * externalId = the eBay inventory item SKU.
- * Getting/refreshing the OAuth token is out of scope here, it is passed in.
+ * Getting/refreshing the OAuth token is out of scope here, it comes from config.
  */
 final class Ebay implements Channel
 {
+    public const NAME = 'ebay';
     private const MAX_SKU_LENGTH = 50; // eBay Inventory API limit
     private const BULK_QUANTITY_PATH = '/sell/inventory/v1/bulk_update_price_quantity';
 
-    /** @param string $apiUrl https://api.ebay.com or https://api.sandbox.ebay.com (from .env) */
     public function __construct(
-        private HttpClient $http,
-        private string $apiUrl,
-        private string $accessToken,
-    ) {}
+        private readonly HttpClient $http,
+        private readonly EbayConfig $config,
+    ) {
+    }
 
     public function name(): string
     {
-        return 'ebay';
+        return self::NAME;
     }
 
     public function pushQuantity(string $externalId, int $qty): void
     {
         if ($externalId === '' || strlen($externalId) > self::MAX_SKU_LENGTH) {
-            throw new ChannelError('ebay: invalid SKU ' . json_encode($externalId), false);
+            throw ChannelException::permanent('ebay: invalid SKU ' . json_encode($externalId));
         }
 
         $body = json_encode(['requests' => [[
             'sku' => $externalId,
             'shipToLocationAvailability' => ['quantity' => $qty],
-        ]]]);
+        ]]], JSON_THROW_ON_ERROR);
 
         try {
-            $res = $this->http->post(rtrim($this->apiUrl, '/') . self::BULK_QUANTITY_PATH, [
+            $response = $this->http->post(rtrim($this->config->apiUrl, '/') . self::BULK_QUANTITY_PATH, [
                 'Content-Type: application/json',
-                'Authorization: Bearer ' . $this->accessToken,
+                'Authorization: Bearer ' . $this->config->accessToken,
             ], $body);
-        } catch (\RuntimeException $e) {
-            throw new ChannelError($e->getMessage(), true);
+        } catch (TransportException $e) {
+            throw ChannelException::temporary('ebay: ' . $e->getMessage(), $e);
         }
 
-        if ($res->status >= 300) {
-            throw ChannelError::fromStatus('ebay', $res->status, $res->body, $res->header('Retry-After'));
+        if ($response->status >= 300) {
+            throw ChannelException::fromStatus(
+                self::NAME,
+                $response->status,
+                $response->body,
+                $response->header('Retry-After'),
+            );
         }
 
-        // eBay answers 200 even when the item itself failed, the real result is per item
-        foreach ($res->json()['responses'] ?? [] as $item) {
-            $code = (int) ($item['statusCode'] ?? 200);
-            if ($code >= 300) {
-                $msg = $item['errors'][0]['message'] ?? 'unknown error';
-                throw new ChannelError("ebay item {$externalId}: HTTP {$code}: {$msg}", $code >= 500);
-            }
+        $this->checkItemResult($response->body, $externalId);
+    }
+
+    /**
+     * eBay answers 200 even when the item itself failed, the real result is per item.
+     * A body we can't read is not treated as success.
+     */
+    private function checkItemResult(string $body, string $externalId): void
+    {
+        try {
+            $data = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            throw ChannelException::temporary("ebay item $externalId: unreadable response", $e);
+        }
+
+        $item = is_array($data) ? ($data['responses'][0] ?? null) : null;
+        if (!is_array($item) || !isset($item['statusCode'])) {
+            throw ChannelException::temporary("ebay item $externalId: no item result in response");
+        }
+
+        $code = (int) $item['statusCode'];
+        if ($code >= 300) {
+            $message = $item['errors'][0]['message'] ?? 'unknown error';
+            throw new ChannelException("ebay item $externalId: HTTP $code: $message", $code >= 500);
         }
     }
 }

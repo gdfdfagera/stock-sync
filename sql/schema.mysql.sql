@@ -27,6 +27,9 @@ CREATE TABLE sync_queue (
     last_error      TEXT NULL,
     created_at      INT UNSIGNED NOT NULL,
     updated_at      INT UNSIGNED NOT NULL,
+    -- the code keeps one pending row per sku+channel, this makes the DB enforce it too
+    pending_key     VARCHAR(100) GENERATED ALWAYS AS (IF(status = 'pending', CONCAT(sku, '|', channel), NULL)) STORED,
+    UNIQUE KEY uq_one_pending (pending_key),
     KEY idx_due (status, next_attempt_at),
     KEY idx_sku_channel (sku, channel, status)
 ) ENGINE=InnoDB;
