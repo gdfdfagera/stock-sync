@@ -26,10 +26,15 @@ final readonly class Config
 
     public static function fromEnv(): self
     {
+        $port = Env::get('DB_PORT', '3306');
+        if (!ctype_digit($port) || (int) $port < 1 || (int) $port > 65535) {
+            throw new ConfigException('DB_PORT must be a port number, got ' . json_encode($port));
+        }
+
         $dsn = sprintf(
             'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
             self::required('DB_HOST'),
-            (int) Env::get('DB_PORT', '3306'),
+            (int) $port,
             self::required('DB_NAME'),
         );
 

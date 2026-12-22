@@ -61,6 +61,16 @@ final class ConfigTest extends TestCase
         Config::fromEnv();
     }
 
+    public function testBadDbPortIsAnError(): void
+    {
+        putenv('DB_PORT=mysql');
+        putenv('EBAY_API_URL=https://api.ebay.com');
+        putenv('EBAY_ACCESS_TOKEN=tok');
+
+        $this->expectException(ConfigException::class);
+        Config::fromEnv();
+    }
+
     public function testMissingDbVarIsAnError(): void
     {
         putenv('DB_NAME');
@@ -81,10 +91,10 @@ final class ConfigTest extends TestCase
     /** @return iterable<string, array{string, string, int}> */
     public static function badShopify(): iterable
     {
-        yield 'http' => ['http://s.myshopify.com/admin/api/2024-10', 't', 1];
+        yield 'http' => ['http://s.myshopify.com/admin/api/2026-10', 't', 1];
         yield 'not a url' => ['s.myshopify.com', 't', 1];
-        yield 'no token' => ['https://s.myshopify.com/admin/api/2024-10', '', 1];
-        yield 'no location' => ['https://s.myshopify.com/admin/api/2024-10', 't', 0];
+        yield 'no token' => ['https://s.myshopify.com/admin/api/2026-10', '', 1];
+        yield 'no location' => ['https://s.myshopify.com/admin/api/2026-10', 't', 0];
     }
 
     public function testEbayNeedsToken(): void

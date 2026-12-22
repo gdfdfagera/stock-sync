@@ -16,5 +16,5 @@ COPY bin ./bin
 
 USER app
 
-# same as the cron line, one pass a minute
-CMD ["sh", "-c", "while true; do php bin/sync.php; sleep 60; done"]
+# same as the cron line, one pass a minute; exit code 2 = bad config, no point looping
+CMD ["sh", "-c", "while true; do php bin/sync.php; [ $? -eq 2 ] && exit 2; sleep 60; done"]

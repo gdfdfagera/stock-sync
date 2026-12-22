@@ -49,7 +49,7 @@ final class SyncQueue
 
         $in = implode(',', array_fill(0, count($channels), '?'));
         $st = $this->db->prepare(
-            "SELECT * FROM sync_queue
+            "SELECT id, sku, channel, external_id, qty, attempts FROM sync_queue
              WHERE status = ? AND next_attempt_at <= ? AND channel IN ($in)
              ORDER BY id LIMIT " . max(1, $limit)
         );
@@ -78,6 +78,14 @@ final class SyncQueue
             'UPDATE sync_queue
              SET attempts = attempts + 1, last_error = ?, next_attempt_at = ?, updated_at = ?
              WHERE id = ?'
+        )->execute([self::cut($error), $now + $delay, $now, $job->id]);
+    }
+
+    /** Try later without counting an attempt: the problem is the channel, not this row. */
+    public function postpone(SyncJob $job, string $error, int $delay, int $now): void
+    {
+        $this->db->prepare(
+            'UPDATE sync_queue SET last_error = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?'
         )->execute([self::cut($error), $now + $delay, $now, $job->id]);
     }
 

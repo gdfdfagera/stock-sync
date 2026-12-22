@@ -124,6 +124,46 @@ final class SyncWorkerTest extends TestCase
         self::assertSame(['done', 'pending'], $this->statuses());
     }
 
+    public function testExpiredTokenPausesChannelWithoutBurningRows(): void
+    {
+        $this->db->exec("INSERT INTO products (sku, qty) VALUES ('WS-C2960X', 3)");
+        $this->db->exec("INSERT INTO listings (sku, channel, external_id) VALUES ('WS-C2960X', 'ebay', 'WS-C2960X')");
+        $this->inventory->setStock(Sku::fromString('WS-C2960X'), 2, 1000);
+
+        $unauthorized = ChannelException::fromStatus('ebay', 401, 'Invalid access token', null);
+        $ebay = new FakeChannel('ebay', [$unauthorized]);
+        $stats = (new SyncWorker($this->queue, [new FakeChannel('shopify'), $ebay]))->run(1000);
+
+        self::assertCount(1, $ebay->pushed, 'second eBay row must not be tried after a 401');
+        self::assertSame(1, $stats->postponed);
+        $ebayRows = array_values(array_filter(
+            TestDatabase::queue($this->db),
+            static fn(array $row): bool => $row['channel'] === 'ebay',
+        ));
+        self::assertSame(['pending', 'pending'], array_column($ebayRows, 'status'));
+        self::assertSame([0, 0], array_map('intval', array_column($ebayRows, 'attempts')));
+        self::assertSame(1300, (int) $ebayRows[0]['next_attempt_at']);
+    }
+
+    public function testRateLimitPausesChannelForRetryAfter(): void
+    {
+        $limited = ChannelException::fromStatus('shopify', 429, 'slow down', '7');
+        (new SyncWorker($this->queue, [new FakeChannel('shopify', [$limited]), new FakeChannel('ebay')]))->run(1000);
+
+        $row = TestDatabase::queue($this->db)[0];
+        self::assertSame('pending', $row['status']);
+        self::assertSame(0, (int) $row['attempts']);
+        self::assertSame(1007, (int) $row['next_attempt_at']);
+    }
+
+    public function testHugeRetryAfterIsCapped(): void
+    {
+        $shopify = new FakeChannel('shopify', [new ChannelException('503', true, 86400 * 7)]);
+        (new SyncWorker($this->queue, [$shopify, new FakeChannel('ebay')]))->run(1000);
+
+        self::assertSame(1000 + 3600, (int) TestDatabase::queue($this->db)[0]['next_attempt_at']);
+    }
+
     public function testBackoffIsCapped(): void
     {
         self::assertSame(60, SyncWorker::backoff(0));

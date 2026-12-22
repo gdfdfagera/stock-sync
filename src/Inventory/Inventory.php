@@ -53,7 +53,7 @@ final class Inventory
         }
 
         return $this->transactional(function () use ($sku, $change, $now): int {
-            $this->currentQty($sku);
+            $before = $this->currentQty($sku);
 
             $this->db->prepare(
                 'UPDATE products
@@ -63,7 +63,9 @@ final class Inventory
             )->execute([$change, $change, self::MAX_QTY, self::MAX_QTY, $change, $now, $sku->value]);
 
             $qty = $this->currentQty($sku);
-            $this->enqueueListings($sku, $qty, $now);
+            if ($qty !== $before) { // a sale at 0 stays 0, nothing to push
+                $this->enqueueListings($sku, $qty, $now);
+            }
 
             return $qty;
         });

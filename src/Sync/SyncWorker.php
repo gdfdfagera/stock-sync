@@ -14,6 +14,8 @@ use StockSync\Queue\SyncQueue;
 final class SyncWorker
 {
     private const MAX_BACKOFF = 3600;
+    /** how long to leave a channel alone after 401/403 when the API gives no Retry-After */
+    private const CHANNEL_PAUSE = 300;
 
     /** @var array<string, Channel> */
     private array $channels = [];
@@ -33,12 +35,22 @@ final class SyncWorker
     public function run(int $now, int $limit = 100): RunStats
     {
         $stats = new RunStats();
+        $pausedChannels = [];
 
         foreach ($this->queue->due($now, array_keys($this->channels), $limit) as $job) {
+            if (isset($pausedChannels[$job->channel])) {
+                continue; // untouched, still due on the next run
+            }
+
             try {
                 $this->channels[$job->channel]->pushQuantity($job->externalId, $job->qty);
             } catch (ChannelException $e) {
-                $this->handleChannelError($job, $e, $now, $stats);
+                if ($e->channelWide) {
+                    $pausedChannels[$job->channel] = true;
+                    $this->postpone($job, $e, $now, $stats);
+                } else {
+                    $this->handleChannelError($job, $e, $now, $stats);
+                }
                 continue;
             } catch (\Throwable $e) {
                 // a bug or bad data must not block the queue, park the row and go on
@@ -63,6 +75,12 @@ final class SyncWorker
         return $stats;
     }
 
+    /** Retry-After from the API, kept within 1 s .. 1 h */
+    public static function delayFromApi(int $retryAfter): int
+    {
+        return max(1, min($retryAfter, self::MAX_BACKOFF));
+    }
+
     /** 1 min, 2, 4, 8 ... capped at 1 hour */
     public static function backoff(int $attempts): int
     {
@@ -72,7 +90,7 @@ final class SyncWorker
     private function handleChannelError(SyncJob $job, ChannelException $e, int $now, RunStats $stats): void
     {
         if ($e->retryable && $job->attempts + 1 < $this->maxAttempts) {
-            $delay = $e->retryAfter ?? self::backoff($job->attempts);
+            $delay = $e->retryAfter !== null ? self::delayFromApi($e->retryAfter) : self::backoff($job->attempts);
             $this->queue->retryLater($job, $e->getMessage(), $delay, $now);
             $this->logger->warning('Retry {job} in {delay}s: {error}', [
                 'job' => $job->label(),
@@ -87,5 +105,18 @@ final class SyncWorker
         $this->queue->fail($job, $e->getMessage(), $now);
         $this->logger->error('Failed {job}: {error}', ['job' => $job->label(), 'error' => $e->getMessage()]);
         $stats->failed++;
+    }
+
+    private function postpone(SyncJob $job, ChannelException $e, int $now, RunStats $stats): void
+    {
+        $delay = self::delayFromApi($e->retryAfter ?? self::CHANNEL_PAUSE);
+        $this->queue->postpone($job, $e->getMessage(), $delay, $now);
+        $this->logger->error('Channel {channel} paused for this run, {job} postponed {delay}s: {error}', [
+            'channel' => $job->channel,
+            'job' => $job->label(),
+            'delay' => $delay,
+            'error' => $e->getMessage(),
+        ]);
+        $stats->postponed++;
     }
 }

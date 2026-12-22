@@ -21,7 +21,7 @@ final class ShopifyTest extends TestCase
         $this->shopify($http)->pushQuantity('808950810', 3);
 
         $request = $http->requests[0];
-        self::assertSame('https://demo.myshopify.com/admin/api/2024-10/inventory_levels/set.json', $request['url']);
+        self::assertSame('https://demo.myshopify.com/admin/api/2026-10/inventory_levels/set.json', $request['url']);
         self::assertSame(
             ['location_id' => 905684977, 'inventory_item_id' => 808950810, 'available' => 3],
             json_decode($request['body'], true),
@@ -35,6 +35,20 @@ final class ShopifyTest extends TestCase
 
         self::assertTrue($e->retryable);
         self::assertSame(2, $e->retryAfter);
+    }
+
+    public function testAuthErrorStopsTheChannelAndDoesNotLeakToken(): void
+    {
+        $e = $this->pushFails(new Response(401, '{"errors":"[API] Invalid API key or access token"}'));
+
+        self::assertTrue($e->channelWide);
+        self::assertTrue($e->retryable);
+        self::assertStringNotContainsString('tok', str_replace('token', '', $e->getMessage()));
+    }
+
+    public function testTimeoutStatusIsRetryable(): void
+    {
+        self::assertTrue($this->pushFails(new Response(408, ''))->retryable);
     }
 
     public function testServerErrorIsRetryable(): void
@@ -78,7 +92,7 @@ final class ShopifyTest extends TestCase
 
     private function shopify(FakeHttpClient $http): Shopify
     {
-        return new Shopify($http, new ShopifyConfig('https://demo.myshopify.com/admin/api/2024-10/', 'tok', 905684977));
+        return new Shopify($http, new ShopifyConfig('https://demo.myshopify.com/admin/api/2026-10/', 'tok', 905684977));
     }
 
     private function pushFails(Response|\Throwable $response): ChannelException

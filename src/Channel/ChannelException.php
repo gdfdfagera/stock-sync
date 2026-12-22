@@ -11,6 +11,8 @@ final class ChannelException extends \RuntimeException
         public readonly bool $retryable,
         public readonly ?int $retryAfter = null,
         ?\Throwable $previous = null,
+        /** the whole channel is unavailable (auth, rate limit), not just this item */
+        public readonly bool $channelWide = false,
     ) {
         parent::__construct($message, 0, $previous);
     }
@@ -25,12 +27,17 @@ final class ChannelException extends \RuntimeException
         return new self($message, true, null, $previous);
     }
 
-    /** 429 and 5xx are worth retrying, other 4xx mean our request is wrong. */
+    /**
+     * 401/403: token expired or revoked, 429: rate limit. Both stop the whole channel.
+     * 408 and 5xx are worth retrying. Other 4xx mean this request is wrong.
+     */
     public static function fromStatus(string $channel, int $status, string $body, ?string $retryAfter): self
     {
-        $retryable = $status === 429 || $status >= 500;
+        $channelWide = in_array($status, [401, 403, 429], true);
+        $retryable = $channelWide || $status === 408 || $status >= 500;
         $after = is_numeric($retryAfter) ? (int) ceil((float) $retryAfter) : null;
+        $message = sprintf('%s HTTP %d: %s', $channel, $status, mb_substr($body, 0, 300));
 
-        return new self(sprintf('%s HTTP %d: %s', $channel, $status, mb_substr($body, 0, 300)), $retryable, $after);
+        return new self($message, $retryable, $after, null, $channelWide);
     }
 }

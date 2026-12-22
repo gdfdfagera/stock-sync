@@ -15,6 +15,8 @@ PHP 8.2+, PDO, curl. No framework: the only runtime dependency is `psr/log`, so 
 
 eBay's bulk endpoint returns 200 even when an item fails, so the per-item `statusCode` is checked. A 200 we can't read is retried, not taken as success.
 
+401/403 (expired or revoked token) and 429 (rate limit) are channel problems, not row problems: the worker stops calling that channel for the rest of the run and puts the row back without counting an attempt. Otherwise an expired eBay token (they live about 2 hours) would mark the whole eBay queue as failed.
+
 ## Structure
 
 ```
@@ -37,6 +39,19 @@ bin/sync.php  entry point for cron / docker
 - Config: API URLs must be https, Shopify location id must be set. A half-filled channel is a startup error, not a silently disabled channel.
 
 All queries use prepared statements, the checks above are about bad data, not SQL injection.
+
+## Security
+
+There is no incoming API: the worker only makes outgoing calls, so there are no client keys, cookies or sessions to protect. What needs protecting is our own secrets and data.
+
+- Tokens and DB password come only from the environment / `.env`. `.env` is in `.gitignore` and `.dockerignore`, so it never ends up in git or in the image.
+- Tokens go only in request headers, never in URLs, so they don't show up in logs, `last_error` or curl errors.
+- API URLs must be https, checked at startup. curl verifies TLS certificates (default, not turned off anywhere).
+- Least privilege: the Shopify custom app needs only `read_inventory` and `write_inventory`, eBay only the `sell.inventory` scope. The DB user needs SELECT/UPDATE on 3 tables, see `sql/grants.example.sql`.
+- The container runs as a non-root user; in docker compose MySQL is published on 127.0.0.1 only.
+- Every query is a prepared statement with native prepares (`EMULATE_PREPARES` off), and incoming SKUs/quantities are validated (below).
+
+If this gets an incoming endpoint later (for example Shopify `orders/create` webhooks to lower stock on a sale), it needs HMAC signature checks (`X-Shopify-Hmac-Sha256`), dropping repeated webhook ids and HTTPS only.
 
 ## Run with Docker
 
@@ -69,10 +84,13 @@ composer install
 composer check   # PSR-12 (phpcs), PHPStan level 8, PHPUnit
 ```
 
-Same checks run in GitHub Actions on PHP 8.2, 8.3 and 8.4. The tests use SQLite in memory and fake HTTP/channel clients, so they need no network and no MySQL.
+Same checks run in GitHub Actions on PHP 8.2, 8.3 and 8.4. Unit tests use SQLite in memory and fake HTTP/channel clients, so they need no network and no MySQL.
+
+`tests/Integration` runs against a real MySQL 8.4 with `sql/schema.mysql.sql` loaded (a separate CI job): the full flow with native prepares and the unique key for pending rows. Locally they are skipped unless `MYSQL_TEST_DSN`, `MYSQL_TEST_USER` and `MYSQL_TEST_PASS` are set.
 
 ## Not done yet
 
+- Shopify: this uses the REST `inventory_levels/set` endpoint, which still works for custom apps but is legacy. The next step is GraphQL `inventorySetQuantities` behind the same `Channel` interface.
 - eBay OAuth token refresh (token comes from `.env`)
 - Several workers in parallel. The lock assumes one cron job; with more workers I'd claim rows with `SELECT ... FOR UPDATE SKIP LOCKED`.
 - Alerting on `failed` rows. For now they are in the table and in the log.

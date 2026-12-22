@@ -61,6 +61,15 @@ final class InventoryTest extends TestCase
         self::assertSame(0, TestDatabase::qty($this->db));
     }
 
+    public function testSaleAtZeroDoesNotQueueAnotherPush(): void
+    {
+        $this->inventory->setStock($this->sku, 0, 1000);
+        $this->db->exec("UPDATE sync_queue SET status = 'done'");
+
+        self::assertSame(0, $this->inventory->adjust($this->sku, -1, 1001));
+        self::assertSame(['done', 'done'], array_column(TestDatabase::queue($this->db), 'status'));
+    }
+
     public function testOutOfRangeQtyIsRejectedAndNothingChanges(): void
     {
         foreach ([-1, Inventory::MAX_QTY + 1] as $qty) {

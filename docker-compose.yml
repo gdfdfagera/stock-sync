@@ -10,7 +10,7 @@ services:
       - ./sql/schema.mysql.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - db-data:/var/lib/mysql
     ports:
-      - "3307:3306"
+      - "127.0.0.1:3307:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u${DB_USER}", "-p${DB_PASS}"]
       interval: 5s
