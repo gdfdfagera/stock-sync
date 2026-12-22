@@ -23,18 +23,31 @@ $db = new PDO($config['db']['dsn'], $config['db']['user'], $config['db']['pass']
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
 ]);
 
-$http = new CurlHttpClient();
-$channels = [];
-if ($config['shopify']['token'] !== '') {
-    $channels[] = new Shopify($http, $config['shopify']['shop'], $config['shopify']['token'], (int) $config['shopify']['location_id']);
-}
-if ($config['ebay']['access_token'] !== '') {
-    $channels[] = new Ebay($http, $config['ebay']['access_token']);
-}
-
 $log = function (string $line) use ($config): void {
     file_put_contents($config['log_file'], date('Y-m-d H:i:s') . ' ' . $line . PHP_EOL, FILE_APPEND);
 };
+
+$http = new CurlHttpClient();
+$channels = [];
+
+$shopify = $config['shopify'];
+if ($shopify['api_url'] !== '' && $shopify['token'] !== '') {
+    $channels[] = new Shopify($http, $shopify['api_url'], $shopify['token'], $shopify['location_id']);
+} elseif ($shopify['api_url'] !== '' || $shopify['token'] !== '') {
+    $log('shopify is off: set both SHOPIFY_API_URL and SHOPIFY_TOKEN');
+}
+
+$ebay = $config['ebay'];
+if ($ebay['api_url'] !== '' && $ebay['access_token'] !== '') {
+    $channels[] = new Ebay($http, $ebay['api_url'], $ebay['access_token']);
+} elseif ($ebay['api_url'] !== '' || $ebay['access_token'] !== '') {
+    $log('ebay is off: set both EBAY_API_URL and EBAY_ACCESS_TOKEN');
+}
+
+if ($channels === []) {
+    $log('no channels configured, check .env');
+    exit(1);
+}
 
 $worker = new SyncWorker(new SyncQueue($db), $channels, $log);
 $stats = $worker->run(time());
