@@ -31,19 +31,13 @@ final class SyncWorker
     {
         $stats = ['done' => 0, 'retry' => 0, 'failed' => 0, 'requeued' => 0];
 
-        foreach ($this->queue->due($now, $limit) as $job) {
+        foreach ($this->queue->due($now, array_keys($this->channels), $limit) as $job) {
             $id = (int) $job['id'];
             $qty = (int) $job['qty'];
             $attempts = (int) $job['attempts'];
             $label = "{$job['channel']} {$job['sku']} -> {$qty}";
 
-            $channel = $this->channels[$job['channel']] ?? null;
-            if ($channel === null) {
-                $this->queue->fail($id, 'channel not configured', $now);
-                ($this->log)("FAIL  $label: channel not configured");
-                $stats['failed']++;
-                continue;
-            }
+            $channel = $this->channels[$job['channel']];
 
             try {
                 $channel->pushQuantity((string) $job['external_id'], $qty);

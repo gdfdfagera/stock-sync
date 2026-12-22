@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+use StockSync\Tests\Support\Assert;
+use StockSync\Tests\Support\TestDatabase;
+use StockSync\Tests\Support\FakeChannel;
 use StockSync\Channel\ChannelError;
 use StockSync\Inventory;
 use StockSync\SyncQueue;
@@ -8,46 +11,46 @@ use StockSync\SyncWorker;
 
 function test_stock_change_queues_every_listing(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     (new Inventory($db, new SyncQueue($db)))->setStock('C9300-24T', 4, 1000);
 
-    $rows = queue_rows($db);
-    assert_same(2, count($rows));
-    assert_same(['shopify', 'ebay'], array_column($rows, 'channel'));
+    $rows = TestDatabase::queue($db);
+    Assert::same(2, count($rows));
+    Assert::same(['shopify', 'ebay'], array_column($rows, 'channel'));
 }
 
 function test_same_qty_does_not_queue_anything(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     (new Inventory($db, new SyncQueue($db)))->setStock('C9300-24T', 5, 1000);
 
-    assert_same(0, count(queue_rows($db)));
+    Assert::same(0, count(TestDatabase::queue($db)));
 }
 
 function test_several_sales_before_sync_give_one_job_with_latest_qty(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $inv = new Inventory($db, new SyncQueue($db));
     $inv->adjust('C9300-24T', -1, 1000);
     $inv->adjust('C9300-24T', -1, 1001);
     $inv->adjust('C9300-24T', -1, 1002);
 
-    $shopify = array_values(array_filter(queue_rows($db), fn($r) => $r['channel'] === 'shopify'));
-    assert_same(1, count($shopify));
-    assert_same(2, (int) $shopify[0]['qty']);
+    $shopify = array_values(array_filter(TestDatabase::queue($db), fn($r) => $r['channel'] === 'shopify'));
+    Assert::same(1, count($shopify));
+    Assert::same(2, (int) $shopify[0]['qty']);
 }
 
 function test_stock_never_goes_negative(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $new = (new Inventory($db, new SyncQueue($db)))->adjust('C9300-24T', -10, 1000);
 
-    assert_same(0, $new);
+    Assert::same(0, $new);
 }
 
 function test_worker_pushes_and_marks_done(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $queue = new SyncQueue($db);
     (new Inventory($db, $queue))->setStock('C9300-24T', 4, 1000);
 
@@ -55,14 +58,14 @@ function test_worker_pushes_and_marks_done(): void
     $ebay = new FakeChannel('ebay');
     $stats = (new SyncWorker($queue, [$shopify, $ebay]))->run(1000);
 
-    assert_same(2, $stats['done']);
-    assert_same([['808950810', 4]], $shopify->pushed);
-    assert_same(['done', 'done'], array_column(queue_rows($db), 'status'));
+    Assert::same(2, $stats['done']);
+    Assert::same([['808950810', 4]], $shopify->pushed);
+    Assert::same(['done', 'done'], array_column(TestDatabase::queue($db), 'status'));
 }
 
 function test_retryable_error_waits_with_backoff(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $queue = new SyncQueue($db);
     (new Inventory($db, $queue))->setStock('C9300-24T', 4, 1000);
 
@@ -70,33 +73,33 @@ function test_retryable_error_waits_with_backoff(): void
     $worker = new SyncWorker($queue, [$shopify, new FakeChannel('ebay')]);
     $worker->run(1000);
 
-    $row = queue_rows($db)[0];
-    assert_same('pending', $row['status']);
-    assert_same(1060, (int) $row['next_attempt_at']);
+    $row = TestDatabase::queue($db)[0];
+    Assert::same('pending', $row['status']);
+    Assert::same(1060, (int) $row['next_attempt_at']);
 
     // not due yet
     $worker->run(1030);
-    assert_same(1, count($shopify->pushed));
+    Assert::same(1, count($shopify->pushed));
 
     $worker->run(1060);
-    assert_same('done', queue_rows($db)[0]['status']);
+    Assert::same('done', TestDatabase::queue($db)[0]['status']);
 }
 
 function test_retry_after_from_api_wins_over_backoff(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $queue = new SyncQueue($db);
     (new Inventory($db, $queue))->setStock('C9300-24T', 4, 1000);
 
     $shopify = new FakeChannel('shopify', [new ChannelError('429', true, 5)]);
     (new SyncWorker($queue, [$shopify, new FakeChannel('ebay')]))->run(1000);
 
-    assert_same(1005, (int) queue_rows($db)[0]['next_attempt_at']);
+    Assert::same(1005, (int) TestDatabase::queue($db)[0]['next_attempt_at']);
 }
 
 function test_gives_up_after_max_attempts(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $queue = new SyncQueue($db);
     (new Inventory($db, $queue))->setStock('C9300-24T', 4, 1000);
 
@@ -106,26 +109,26 @@ function test_gives_up_after_max_attempts(): void
         $worker->run($t);
     }
 
-    $row = queue_rows($db)[0];
-    assert_same('failed', $row['status']);
-    assert_same(3, (int) $row['attempts']);
+    $row = TestDatabase::queue($db)[0];
+    Assert::same('failed', $row['status']);
+    Assert::same(3, (int) $row['attempts']);
 }
 
 function test_permanent_error_fails_right_away(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $queue = new SyncQueue($db);
     (new Inventory($db, $queue))->setStock('C9300-24T', 4, 1000);
 
     $shopify = new FakeChannel('shopify', [new ChannelError('shopify HTTP 404', false)]);
     (new SyncWorker($queue, [$shopify, new FakeChannel('ebay')]))->run(1000);
 
-    assert_same('failed', queue_rows($db)[0]['status']);
+    Assert::same('failed', TestDatabase::queue($db)[0]['status']);
 }
 
 function test_sale_during_push_is_not_lost(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $queue = new SyncQueue($db);
     $inv = new Inventory($db, $queue);
     $inv->setStock('C9300-24T', 4, 1000);
@@ -142,19 +145,56 @@ function test_sale_during_push_is_not_lost(): void
 
     // both rows were read before the sale, so both get pushed again
     $stats = $worker->run(1000);
-    assert_same(2, $stats['requeued']);
+    Assert::same(2, $stats['requeued']);
 
     $worker->run(1001);
-    assert_same([['808950810', 4], ['808950810', 3]], $shopify->pushed);
-    assert_same(['done', 'done'], array_column(queue_rows($db), 'status'));
+    Assert::same([['808950810', 4], ['808950810', 3]], $shopify->pushed);
+    Assert::same(['done', 'done'], array_column(TestDatabase::queue($db), 'status'));
 }
 
-function test_unknown_channel_fails_the_job(): void
+function test_switched_off_channel_keeps_its_rows_waiting(): void
 {
-    $db = make_db();
+    $db = TestDatabase::create();
     $queue = new SyncQueue($db);
     (new Inventory($db, $queue))->setStock('C9300-24T', 4, 1000);
 
+    // only shopify configured, e.g. eBay token missing in .env
     $stats = (new SyncWorker($queue, [new FakeChannel('shopify')]))->run(1000);
-    assert_same(1, $stats['failed']);
+
+    Assert::same(1, $stats['done']);
+    Assert::same(['done', 'pending'], array_column(TestDatabase::queue($db), 'status'));
+}
+
+function test_invalid_sku_is_rejected(): void
+{
+    $inv = new Inventory(TestDatabase::create(), new SyncQueue(TestDatabase::create()));
+    foreach (['', '   ', "C9300'; DROP TABLE products;--", str_repeat('A', 65), '-C9300', 'C93 00', 'С9300'] as $bad) {
+        Assert::throws(InvalidArgumentException::class, fn() => $inv->setStock($bad, 1, 1000));
+    }
+}
+
+function test_sku_is_trimmed(): void
+{
+    $db = TestDatabase::create();
+    (new Inventory($db, new SyncQueue($db)))->setStock("  C9300-24T ", 4, 1000);
+
+    Assert::same(4, TestDatabase::qty($db));
+}
+
+function test_out_of_range_qty_is_rejected(): void
+{
+    $db = TestDatabase::create();
+    $inv = new Inventory($db, new SyncQueue($db));
+
+    Assert::throws(InvalidArgumentException::class, fn() => $inv->setStock('C9300-24T', -1, 1000));
+    Assert::throws(InvalidArgumentException::class, fn() => $inv->setStock('C9300-24T', Inventory::MAX_QTY + 1, 1000));
+    Assert::throws(InvalidArgumentException::class, fn() => $inv->adjust('C9300-24T', PHP_INT_MIN, 1000));
+    Assert::same(5, TestDatabase::qty($db));
+}
+
+function test_unknown_sku_is_rejected_and_nothing_queued(): void
+{
+    $db = TestDatabase::create();
+    Assert::throws(RuntimeException::class, fn() => (new Inventory($db, new SyncQueue($db)))->adjust('NOPE-1', -1, 1000));
+    Assert::same(0, count(TestDatabase::queue($db)));
 }

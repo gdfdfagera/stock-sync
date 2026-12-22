@@ -32,13 +32,22 @@ final class SyncQueue
         )->execute([$sku, $channel, $externalId, $qty, $now, $now, $now]);
     }
 
-    /** @return array<int, array<string, mixed>> */
-    public function due(int $now, int $limit = 100): array
+    /**
+     * @param string[] $channels only these channels; rows for a channel that is
+     *                           switched off just wait until it is back
+     * @return array<int, array<string, mixed>>
+     */
+    public function due(int $now, array $channels, int $limit = 100): array
     {
+        if ($channels === []) {
+            return [];
+        }
+        $in = implode(',', array_fill(0, count($channels), '?'));
         $st = $this->db->prepare(
-            "SELECT * FROM sync_queue WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY id LIMIT " . (int) $limit
+            "SELECT * FROM sync_queue WHERE status = 'pending' AND next_attempt_at <= ? AND channel IN ($in)
+             ORDER BY id LIMIT " . max(1, $limit)
         );
-        $st->execute([$now]);
+        $st->execute([$now, ...array_values($channels)]);
         return $st->fetchAll(\PDO::FETCH_ASSOC);
     }
 

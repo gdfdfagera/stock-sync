@@ -12,10 +12,14 @@ use StockSync\Http\HttpClient;
  */
 final class Ebay implements Channel
 {
+    private const MAX_SKU_LENGTH = 50; // eBay Inventory API limit
+    private const BULK_QUANTITY_PATH = '/sell/inventory/v1/bulk_update_price_quantity';
+
+    /** @param string $apiUrl https://api.ebay.com or https://api.sandbox.ebay.com (from .env) */
     public function __construct(
         private HttpClient $http,
+        private string $apiUrl,
         private string $accessToken,
-        private string $baseUrl = 'https://api.ebay.com',
     ) {}
 
     public function name(): string
@@ -25,13 +29,17 @@ final class Ebay implements Channel
 
     public function pushQuantity(string $externalId, int $qty): void
     {
+        if ($externalId === '' || strlen($externalId) > self::MAX_SKU_LENGTH) {
+            throw new ChannelError('ebay: invalid SKU ' . json_encode($externalId), false);
+        }
+
         $body = json_encode(['requests' => [[
             'sku' => $externalId,
             'shipToLocationAvailability' => ['quantity' => $qty],
         ]]]);
 
         try {
-            $res = $this->http->post($this->baseUrl . '/sell/inventory/v1/bulk_update_price_quantity', [
+            $res = $this->http->post(rtrim($this->apiUrl, '/') . self::BULK_QUANTITY_PATH, [
                 'Content-Type: application/json',
                 'Authorization: Bearer ' . $this->accessToken,
             ], $body);

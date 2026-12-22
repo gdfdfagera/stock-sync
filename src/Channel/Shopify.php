@@ -11,12 +11,14 @@ use StockSync\Http\HttpClient;
  */
 final class Shopify implements Channel
 {
+    private const SET_LEVEL_PATH = '/inventory_levels/set.json';
+
+    /** @param string $apiUrl e.g. https://your-store.myshopify.com/admin/api/2024-10 (from .env) */
     public function __construct(
         private HttpClient $http,
-        private string $shop,
+        private string $apiUrl,
         private string $token,
         private int $locationId,
-        private string $apiVersion = '2024-10',
     ) {}
 
     public function name(): string
@@ -26,7 +28,12 @@ final class Shopify implements Channel
 
     public function pushQuantity(string $externalId, int $qty): void
     {
-        $url = "https://{$this->shop}/admin/api/{$this->apiVersion}/inventory_levels/set.json";
+        // inventory_item_id is a positive integer, anything else is bad listing data
+        if (!ctype_digit($externalId) || $externalId === '0') {
+            throw new ChannelError('shopify: invalid inventory_item_id ' . json_encode($externalId), false);
+        }
+
+        $url = rtrim($this->apiUrl, '/') . self::SET_LEVEL_PATH;
         $body = json_encode([
             'location_id' => $this->locationId,
             'inventory_item_id' => (int) $externalId,
