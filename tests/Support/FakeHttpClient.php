@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace StockSync\Tests\Support;
 
-use StockSync\Http\HttpClient;
-use StockSync\Http\Response;
+use StockSync\Infrastructure\Http\HttpClient;
+use StockSync\Infrastructure\Http\Response;
 
 /** Returns queued responses in order and remembers what was sent. */
 final class FakeHttpClient implements HttpClient

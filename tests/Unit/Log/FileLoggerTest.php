@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace StockSync\Tests\Unit\Log;
 
 use PHPUnit\Framework\TestCase;
-use StockSync\Log\FileLogger;
+use StockSync\Infrastructure\Log\FileLogger;
 
 final class FileLoggerTest extends TestCase
 {

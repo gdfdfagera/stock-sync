@@ -1,0 +1,40 @@
+# Adds fake Shopify/eBay APIs behind real TLS (own test CA) and points the worker at them.
+services:
+  mock:
+    image: php:8.3-cli-alpine
+    command: php -S 0.0.0.0:8080 /mock/index.php
+    volumes:
+      - ./e2e/mock:/mock:ro
+      - mock-data:/data
+
+  tls:
+    image: caddy:2-alpine
+    volumes:
+      - ./e2e/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./e2e/certs:/certs:ro
+    depends_on:
+      - mock
+    networks:
+      default:
+        aliases:
+          - mock-shopify.test
+          - mock-ebay.test
+
+  sync:
+    environment:
+      SHOPIFY_API_URL: https://mock-shopify.test/admin/api/2026-10
+      SHOPIFY_TOKEN: e2e-shopify-token
+      SHOPIFY_LOCATION_ID: "905684977"
+      EBAY_API_URL: https://mock-ebay.test
+      EBAY_ACCESS_TOKEN: e2e-ebay-token
+      LOCK_FILE: /tmp/stock-sync.lock
+    volumes:
+      # trust the test CA, same as a company CA would be added in real life
+      - ./e2e/certs/ca.crt:/e2e/ca.crt:ro
+      - ./e2e/php-ca.ini:/usr/local/etc/php/conf.d/e2e-ca.ini:ro
+    depends_on:
+      tls:
+        condition: service_started
+
+volumes:
+  mock-data:

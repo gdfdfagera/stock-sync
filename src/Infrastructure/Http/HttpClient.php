@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace StockSync\Http;
+namespace StockSync\Infrastructure\Http;
 
 interface HttpClient
 {

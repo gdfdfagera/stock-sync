@@ -7,9 +7,9 @@ namespace StockSync\Tests\Unit\Channel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use StockSync\Channel\ChannelException;
-use StockSync\Channel\Ebay;
+use StockSync\Infrastructure\Channel\Ebay;
 use StockSync\Config\EbayConfig;
-use StockSync\Http\Response;
+use StockSync\Infrastructure\Http\Response;
 use StockSync\Tests\Support\FakeHttpClient;
 
 final class EbayTest extends TestCase

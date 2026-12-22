@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace StockSync\Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
-use StockSync\Inventory\Inventory;
 use StockSync\Inventory\Sku;
-use StockSync\Queue\SyncQueue;
+use StockSync\Infrastructure\Pdo\PdoSyncQueue;
 use StockSync\Sync\SyncWorker;
 use StockSync\Tests\Support\FakeChannel;
+use StockSync\Tests\Support\TestDatabase;
 
 /**
  * Runs against a real MySQL with sql/schema.mysql.sql loaded (CI does this).
@@ -43,8 +43,8 @@ final class MySqlTest extends TestCase
 
     public function testFullFlowOnMySql(): void
     {
-        $queue = new SyncQueue($this->db);
-        $inventory = new Inventory($this->db, $queue);
+        $queue = new PdoSyncQueue($this->db);
+        $inventory = TestDatabase::inventory($this->db);
         $sku = Sku::fromString('C9300-24T');
 
         $inventory->adjust($sku, -1, 1000);

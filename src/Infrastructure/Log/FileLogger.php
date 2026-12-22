@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace StockSync\Log;
+namespace StockSync\Infrastructure\Log;
 
 use Psr\Log\AbstractLogger;
 

@@ -8,7 +8,7 @@ use PHPUnit\Framework\TestCase;
 use StockSync\Channel\ChannelException;
 use StockSync\Inventory\Inventory;
 use StockSync\Inventory\Sku;
-use StockSync\Queue\SyncQueue;
+use StockSync\Infrastructure\Pdo\PdoSyncQueue;
 use StockSync\Sync\SyncWorker;
 use StockSync\Tests\Support\FakeChannel;
 use StockSync\Tests\Support\TestDatabase;
@@ -16,15 +16,15 @@ use StockSync\Tests\Support\TestDatabase;
 final class SyncWorkerTest extends TestCase
 {
     private \PDO $db;
-    private SyncQueue $queue;
+    private PdoSyncQueue $queue;
     private Inventory $inventory;
     private Sku $sku;
 
     protected function setUp(): void
     {
         $this->db = TestDatabase::create();
-        $this->queue = new SyncQueue($this->db);
-        $this->inventory = new Inventory($this->db, $this->queue);
+        $this->queue = new PdoSyncQueue($this->db);
+        $this->inventory = TestDatabase::inventory($this->db);
         $this->sku = Sku::fromString(TestDatabase::SKU);
         $this->inventory->setStock($this->sku, 4, 1000);
     }

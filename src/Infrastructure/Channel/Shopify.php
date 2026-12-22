@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
-namespace StockSync\Channel;
+namespace StockSync\Infrastructure\Channel;
 
+use StockSync\Channel\Channel;
+use StockSync\Channel\ChannelException;
 use StockSync\Config\ShopifyConfig;
-use StockSync\Http\HttpClient;
-use StockSync\Http\TransportException;
+use StockSync\Infrastructure\Http\HttpClient;
+use StockSync\Infrastructure\Http\TransportException;
 
 /**
  * Sets "available" for one inventory item at one location.

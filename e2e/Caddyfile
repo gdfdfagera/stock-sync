@@ -1,0 +1,9 @@
+{
+	auto_https off
+	admin off
+}
+
+https://mock-shopify.test:443, https://mock-ebay.test:443 {
+	tls /certs/server.crt /certs/server.key
+	reverse_proxy mock:8080
+}

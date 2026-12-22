@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace StockSync\Http;
+namespace StockSync\Infrastructure\Http;
 
 final class CurlHttpClient implements HttpClient
 {

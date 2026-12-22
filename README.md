@@ -17,19 +17,37 @@ eBay's bulk endpoint returns 200 even when an item fails, so the per-item `statu
 
 401/403 (expired or revoked token) and 429 (rate limit) are channel problems, not row problems: the worker stops calling that channel for the rest of the run and puts the row back without counting an attempt. Otherwise an expired eBay token (they live about 2 hours) would mark the whole eBay queue as failed.
 
-## Structure
+## Architecture
+
+Ports and adapters. The core knows only interfaces; everything that talks to MySQL, HTTP or files lives in `Infrastructure/` and is wired in one place (`Infrastructure/Container`).
 
 ```
 src/
-  Config/     Env loader, typed Config built and validated once at startup
-  Inventory/  Sku value object, Inventory (stock changes), domain exceptions
-  Queue/      SyncQueue (DB access), SyncJob, JobStatus enum
-  Sync/       SyncWorker (one pass over due rows), RunStats
-  Channel/    Channel interface, Shopify, Ebay, ChannelException
-  Http/       HttpClient interface + curl implementation
-  Log/        PSR-3 file logger
-bin/sync.php  entry point for cron / docker
+  Inventory/        core: Inventory service, Sku and Listing value objects,
+                    ProductRepository port, domain exceptions
+  Queue/            core: SyncQueue port, SyncJob, JobStatus enum
+  Sync/             core: SyncWorker (one pass over due jobs), RunStats
+  Channel/          core: Channel port, ChannelException
+  Shared/           core: TransactionRunner port
+  Config/           typed Config built from env and validated at startup
+  Infrastructure/
+    Pdo/            PdoProductRepository, PdoSyncQueue, PdoTransactionRunner
+    Channel/        Shopify and Ebay adapters
+    Http/           HttpClient port + curl implementation
+    Log/            PSR-3 file logger
+    Container.php   composition root
+bin/sync.php        one sync pass (cron / docker)
+bin/stock.php       change stock by hand: set|adjust <SKU> <number>
 ```
+
+Patterns used and why:
+
+- **Transactional outbox**: `Inventory` writes the new qty and the `sync_queue` rows in one transaction, so a change is never saved without being queued.
+- **Ports and adapters**: `Channel`, `ProductRepository`, `SyncQueue`, `TransactionRunner`, `HttpClient` are interfaces; tests swap in SQLite and fakes, a new marketplace is one more `Channel`.
+- **Value objects**: `Sku` (validated once), `Listing`, `SyncJob`.
+- **Constructor injection** everywhere, objects are built only in `Container`.
+
+`tests/Unit/ArchitectureTest.php` fails if core code starts using PDO, curl, config or anything from `Infrastructure`.
 
 ## Validation
 
@@ -62,6 +80,12 @@ docker compose up --build
 
 MySQL starts with the schema from `sql/`, the `sync` container runs a pass every minute as a non-root user and logs to stdout.
 
+Change stock by hand and push it:
+
+```
+docker compose run --rm sync php bin/stock.php adjust C9300-24T -1
+```
+
 ## Run without Docker
 
 ```
@@ -85,6 +109,8 @@ composer check   # PSR-12 (phpcs), PHPStan level 8, PHPUnit
 ```
 
 Same checks run in GitHub Actions on PHP 8.2, 8.3 and 8.4. Unit tests use SQLite in memory and fake HTTP/channel clients, so they need no network and no MySQL.
+
+`e2e/run.sh` checks the whole thing in Docker: MySQL, the worker image and fake Shopify/eBay APIs behind real TLS (a throwaway test CA). It goes through sales, a 429 with Retry-After, an expired eBay token, an item error inside HTTP 200, bad CLI input, bad config, the unique key in MySQL and the long-running container, then removes everything. It runs in CI too.
 
 `tests/Integration` runs against a real MySQL 8.4 with `sql/schema.mysql.sql` loaded (a separate CI job): the full flow with native prepares and the unique key for pending rows. Locally they are skipped unless `MYSQL_TEST_DSN`, `MYSQL_TEST_USER` and `MYSQL_TEST_PASS` are set.
 

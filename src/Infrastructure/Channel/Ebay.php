@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
-namespace StockSync\Channel;
+namespace StockSync\Infrastructure\Channel;
 
+use StockSync\Channel\Channel;
+use StockSync\Channel\ChannelException;
 use StockSync\Config\EbayConfig;
-use StockSync\Http\HttpClient;
-use StockSync\Http\TransportException;
+use StockSync\Infrastructure\Http\HttpClient;
+use StockSync\Infrastructure\Http\TransportException;
 
 /**
  * eBay Inventory API, bulkUpdatePriceQuantity with a single item.

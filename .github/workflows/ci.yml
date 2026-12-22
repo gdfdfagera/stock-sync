@@ -48,3 +48,15 @@ jobs:
       - run: mysql -h 127.0.0.1 -uroot -proot shop_test < sql/schema.mysql.sql
       - run: composer install --no-interaction --no-progress
       - run: vendor/bin/phpunit --testsuite integration --fail-on-skipped
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, curl
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - run: e2e/run.sh

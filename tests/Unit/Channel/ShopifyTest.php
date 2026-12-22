@@ -7,10 +7,10 @@ namespace StockSync\Tests\Unit\Channel;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use StockSync\Channel\ChannelException;
-use StockSync\Channel\Shopify;
+use StockSync\Infrastructure\Channel\Shopify;
 use StockSync\Config\ShopifyConfig;
-use StockSync\Http\Response;
-use StockSync\Http\TransportException;
+use StockSync\Infrastructure\Http\Response;
+use StockSync\Infrastructure\Http\TransportException;
 use StockSync\Tests\Support\FakeHttpClient;
 
 final class ShopifyTest extends TestCase

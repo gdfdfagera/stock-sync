@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace StockSync\Tests\Support;
 
+use StockSync\Infrastructure\Pdo\PdoProductRepository;
+use StockSync\Infrastructure\Pdo\PdoSyncQueue;
+use StockSync\Infrastructure\Pdo\PdoTransactionRunner;
+use StockSync\Inventory\Inventory;
+
 /** SQLite in memory with the same tables as sql/schema.mysql.sql and one product on two channels. */
 final class TestDatabase
 {
@@ -35,6 +40,11 @@ final class TestDatabase
             SQL);
 
         return $db;
+    }
+
+    public static function inventory(\PDO $db): Inventory
+    {
+        return new Inventory(new PdoProductRepository($db), new PdoSyncQueue($db), new PdoTransactionRunner($db));
     }
 
     /** @return list<array<string, mixed>> */

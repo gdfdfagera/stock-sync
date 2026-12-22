@@ -13,6 +13,7 @@ use StockSync\Queue\SyncQueue;
 
 final class SyncWorker
 {
+    private const BATCH_SIZE = 100;
     private const MAX_BACKOFF = 3600;
     /** how long to leave a channel alone after 401/403 when the API gives no Retry-After */
     private const CHANNEL_PAUSE = 300;
@@ -32,7 +33,7 @@ final class SyncWorker
         }
     }
 
-    public function run(int $now, int $limit = 100): RunStats
+    public function run(int $now, int $limit = self::BATCH_SIZE): RunStats
     {
         $stats = new RunStats();
         $pausedChannels = [];

@@ -9,7 +9,7 @@ use StockSync\Inventory\Exception\InvalidQuantityException;
 use StockSync\Inventory\Exception\UnknownSkuException;
 use StockSync\Inventory\Inventory;
 use StockSync\Inventory\Sku;
-use StockSync\Queue\SyncQueue;
+use StockSync\Infrastructure\Pdo\PdoSyncQueue;
 use StockSync\Tests\Support\TestDatabase;
 
 final class InventoryTest extends TestCase
@@ -21,7 +21,7 @@ final class InventoryTest extends TestCase
     protected function setUp(): void
     {
         $this->db = TestDatabase::create();
-        $this->inventory = new Inventory($this->db, new SyncQueue($this->db));
+        $this->inventory = TestDatabase::inventory($this->db);
         $this->sku = Sku::fromString(TestDatabase::SKU);
     }
 

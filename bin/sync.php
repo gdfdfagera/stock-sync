@@ -4,15 +4,11 @@ declare(strict_types=1);
 
 // One pass over the queue. Run from cron every minute:
 // * * * * * php /path/to/stock-sync/bin/sync.php
+// Exit codes: 0 ok (or another run holds the lock), 1 run failed, 2 bad config.
 
-use StockSync\Channel\Ebay;
-use StockSync\Channel\Shopify;
 use StockSync\Config\Config;
 use StockSync\Config\Env;
-use StockSync\Http\CurlHttpClient;
-use StockSync\Log\FileLogger;
-use StockSync\Queue\SyncQueue;
-use StockSync\Sync\SyncWorker;
+use StockSync\Infrastructure\Container;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -25,7 +21,8 @@ try {
     exit(2);
 }
 
-$logger = new FileLogger($config->logFile);
+$container = new Container($config);
+$logger = $container->logger();
 
 // don't let two cron runs push the same rows at the same time
 $lock = fopen($config->lockFile, 'c');
@@ -34,22 +31,7 @@ if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
 }
 
 try {
-    $db = new PDO($config->dbDsn, $config->dbUser, $config->dbPass, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
-
-    $http = new CurlHttpClient();
-    $channels = [];
-    if ($config->shopify !== null) {
-        $channels[] = new Shopify($http, $config->shopify);
-    }
-    if ($config->ebay !== null) {
-        $channels[] = new Ebay($http, $config->ebay);
-    }
-
-    $stats = (new SyncWorker(new SyncQueue($db), $channels, $logger))->run(time());
-
+    $stats = $container->syncWorker()->run(time());
     if ($stats->total() > 0) {
         $logger->info('Run finished: {stats}', ['stats' => $stats]);
     }
